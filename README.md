@@ -65,11 +65,27 @@ Without act, `npm run inttest` runs the same steps the integration job runs.
 2. Wait for cloud-init, inject an ephemeral SSH key.
 3. Provision via Ansible.
 4. Run HTTP assertions against `GET /fib?n=10` (expects 55) and invalid input (expects 400).
-5. Destroy the container and clean artifacts. On failure, diagnostics are retained in `.run/`.
+5. Run the observability assertions over an SSH tunnel (see [Observability](#observability)); skip with `INTTEST_OBSERVABILITY=0`.
+6. Destroy the container and clean artifacts. On failure, diagnostics are retained in `.run/`.
 
 ## Config knobs
 
 `roles/node_express_app/templates/app.env.j2` renders `PORT`, `APP_NAME`, `LOG_LEVEL`, and `NODE_ENV`.
+
+## Observability
+
+Opt-in roles, gated in `playbooks/site.yml` like `mysql`/`keycloak` (the
+inttest turns them on; `inttest:self` and the stock inventories leave them off):
+
+| Role | Gate | Listens on | Notes |
+|---|---|---|---|
+| `prometheus` | `prometheus_enabled` | `127.0.0.1:9090` | Upstream 3.x tarball (sha256-pinned per arch). Config and `files/alert_rules.yml` are checked with `promtool` before they replace the live copy; changes reload via SIGHUP, binary/unit changes restart. Extra jobs via `prometheus_extra_scrape_configs`. |
+
+All observability services bind loopback only (none of them authenticates).
+To reach one from a workstation, forward the port over SSH, e.g.
+`ssh -L 9090:127.0.0.1:9090 <host>`; the inttest does the same via
+`scripts/lib/tunnel.ts`. Each unit reads `/etc/default/<service>`, rendered
+from `<service>_environment` (e.g. `{GOMEMLIMIT: 256MiB}`).
 
 ## Performance instrumentation
 

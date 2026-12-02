@@ -11,7 +11,8 @@ import {
   destroyContainer,
 } from './lib/lxd.ts';
 import { probeAptCache } from './lib/apt-cache.ts';
-import { createRunState, renderInventory, generateSshKey, type RunState } from './lib/target.ts';
+import { createRunState, renderInventory, generateSshKey } from './lib/target.ts';
+import { openSshTunnel } from './lib/tunnel.ts';
 import { runAnsiblePlaybook, printProfileRecap } from './lib/ansible.ts';
 import { createStepTimer } from './lib/timing.ts';
 import { createUi } from './lib/ui.ts';
@@ -20,8 +21,6 @@ import { importUsers } from './lib/import-users.ts';
 import { makeMysqlConfig } from './lib/mysql-config.ts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import * as net from 'node:net';
-import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { logger } from './lib/logger.ts';
 import { TEST_USERS } from './lib/test-users.ts';
@@ -86,68 +85,6 @@ interface IdpRunContext {
   readonly testPasswordsJson: string;
 }
 
-/**
- * Workstation-side scripts (seed/import/rehash assertions) reach the target
- * machine's MySQL exactly the way an operator would against prod: over an SSH
- * local port-forward to 127.0.0.1:3306. MySQL itself stays loopback-bound and
- * remote-root-less — nothing in the deploy is loosened for tests.
- */
-async function openMysqlTunnel(state: RunState, ip: string): Promise<{
-  process: ChildProcess;
-  localPort: number;
-}> {
-  // Grab a free local port race-free.
-  const localPort = await new Promise<number>((resolve, reject) => {
-    const server = net.createServer();
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      if (address == null || typeof address === 'string') {
-        server.close();
-        reject(new Error('could not allocate local tunnel port'));
-        return;
-      }
-      const port = address.port;
-      server.close(() => resolve(port));
-    });
-    server.once('error', reject);
-  });
-
-  const tunnel = spawn(
-    'ssh',
-    [
-      '-N',
-      '-L', `127.0.0.1:${localPort}:127.0.0.1:3306`,
-      '-i', state.keyPath,
-      '-o', 'StrictHostKeyChecking=no',
-      '-o', 'UserKnownHostsFile=/dev/null',
-      '-o', 'ExitOnForwardFailure=yes',
-      `ubuntu@${ip}`,
-    ],
-    { stdio: 'ignore' },
-  );
-
-  const deadline = Date.now() + 30000;
-  while (Date.now() < deadline) {
-    const open = await new Promise<boolean>((resolve) => {
-      const socket = net.connect({ host: '127.0.0.1', port: localPort });
-      socket.once('connect', () => {
-        socket.destroy();
-        resolve(true);
-      });
-      socket.once('error', () => {
-        socket.destroy();
-        resolve(false);
-      });
-    });
-    if (open) {
-      return { process: tunnel, localPort };
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  tunnel.kill();
-  throw new Error('MySQL SSH tunnel did not open within 30s');
-}
-
 async function main(): Promise<void> {
   const flags = parseScriptFlags(process.argv.slice(2), DEFAULT_SCRIPT_FLAGS, FLAG_USAGE, { perf: true });
   const output = resolveOutputFlags(flags);
@@ -196,6 +133,7 @@ async function main(): Promise<void> {
     });
 
     const idpEnabled = readEnv('INTTEST_IDP', '1') !== '0';
+    const observabilityEnabled = readEnv('INTTEST_OBSERVABILITY', '1') !== '0';
 
     const extraVarValues: Record<string, unknown> = {
       app_backend: 'native',
@@ -255,6 +193,14 @@ async function main(): Promise<void> {
       };
     }
 
+    // Observability stack. Every service stays loopback-bound (role defaults);
+    // the assertions below reach it over an SSH tunnel.
+    if (observabilityEnabled) {
+      Object.assign(extraVarValues, {
+        prometheus_enabled: true,
+      });
+    }
+
     const extraVars = JSON.stringify(extraVarValues);
 
     // Rich mode always streams Ansible into the task's live preview;
@@ -298,6 +244,37 @@ async function main(): Promise<void> {
       }
     }, { previewLines: 12 });
 
+    // Runs one vitest file as its own timed step; env is added to process.env.
+    const runSuite = (label: string, file: string, env: Record<string, string>): Promise<void> =>
+      timer.run(label, async (ctx) => {
+        const result = await execFile('npx', ['vitest', 'run', file], {
+          env: { ...process.env, ...env },
+          timeout: 300000,
+          preview: ctx.preview,
+        });
+        if (ctx.preview == null) {
+          process.stdout.write(result.stdout);
+          process.stderr.write(result.stderr);
+        }
+        if (result.status !== 0) {
+          throw new Error(`${label} failed`);
+        }
+      }, { previewLines: 12 });
+
+    // Runs before the IdP phase: Keycloak's cold boot continues meanwhile.
+    if (observabilityEnabled) {
+      const obsTunnel = await timer.run('open observability SSH tunnel', () =>
+        openSshTunnel(state, ip, { forward: [9090] }));
+      try {
+        await runSuite('Prometheus assertions', 'test/test-prometheus.test.ts', {
+          PROMETHEUS_URL: `http://127.0.0.1:${obsTunnel.localPort(9090)}`,
+          PROMETHEUS_EXPECTED_JOBS: 'prometheus',
+        });
+      } finally {
+        obsTunnel.close();
+      }
+    }
+
     if (idpContext != null) {
       const idp = idpContext;
       // Measured on the workstation repro (Keycloak 26.8.2, fresh schema):
@@ -315,11 +292,15 @@ async function main(): Promise<void> {
         );
       });
 
-      const tunnel = await timer.run('open MySQL SSH tunnel', () => openMysqlTunnel(state, ip));
+      // Seed/import/rehash assertions reach the target's loopback-only MySQL
+      // over an SSH port-forward, exactly as an operator would against prod.
+      const tunnel = await timer.run('open MySQL SSH tunnel', () =>
+        openSshTunnel(state, ip, { forward: [3306] }));
+      const mysqlPort = tunnel.localPort(3306);
       try {
         const mysqlConfig = makeMysqlConfig({
           host: '127.0.0.1',
-          port: tunnel.localPort,
+          port: mysqlPort,
           user: 'importer',
           password: idp.importerPassword,
           database: 'dc',
@@ -368,7 +349,7 @@ async function main(): Promise<void> {
               env: {
                 ...process.env,
                 MYSQL_HOST: '127.0.0.1',
-                MYSQL_PORT: String(tunnel.localPort),
+                MYSQL_PORT: String(mysqlPort),
                 MYSQL_USER: 'importer',
                 MYSQL_PASSWORD: idp.importerPassword,
                 MYSQL_DATABASE: 'dc',
@@ -388,7 +369,7 @@ async function main(): Promise<void> {
           }
         }, { previewLines: 12 });
       } finally {
-        tunnel.process.kill();
+        tunnel.close();
       }
     }
 

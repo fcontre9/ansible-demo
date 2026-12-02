@@ -81,6 +81,28 @@ JSON string literal including surrounding quotes:
 Note: `tojson` includes quotes, so it replaces `"{{ x }}"` with
 `{{ x | tojson }}`.
 
+### YAML service configs (Prometheus, Loki, Alertmanager)
+
+**Files:** `roles/prometheus/templates/prometheus.yml.j2` (and the other
+observability roles' `*.yml.j2`)
+
+YAML scalars change meaning with `:`, `#`, leading `*`/`&`/`!`, quotes,
+newlines, and bare words like `yes`/`no`/`on`. A JSON string literal is a valid
+YAML double-quoted scalar, and a JSON array/object is valid YAML flow syntax.
+
+**Fix:** Emit every interpolated scalar, list, or mapping with `to_json`
+(includes the quotes, like `tojson` above):
+
+```jinja2
+scrape_interval: {{ prometheus_scrape_interval | to_json }}
+  - targets: {{ [prometheus_web_listen_address] | to_json }}
+  - {{ scrape_config | to_json }}
+```
+
+Prometheus alert rules use Go-template `{{ $labels.x }}` annotations, which
+collide with Jinja, so they ship as a static file
+(`roles/prometheus/files/alert_rules.yml`, `copy` not `template`).
+
 ### MySQL option file (`zz-ansible.cnf`)
 
 **File:** `roles/mysql/templates/zz-ansible.cnf.j2`
@@ -126,6 +148,9 @@ in defaults and never come from untrusted input.
 | `keycloak.service.j2` | systemd unit | `systemd_env_escape` for scalars, `systemd_exec_escape` for `ExecStart` list |
 | `realm.json.j2` | JSON | `tojson` |
 | `zz-ansible.cnf.j2` | MySQL option file | `mysql_option_escape` |
+| `prometheus.yml.j2` | YAML | `to_json` |
+| `prometheus.env.j2` | systemd EnvironmentFile | `systemd_env_escape` + quotes (keys asserted as env names) |
+| `prometheus.service.j2` | systemd unit | `systemd_env_escape` for scalars, `systemd_exec_escape` for `ExecStart` list |
 
 ## Implementation plan
 

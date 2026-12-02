@@ -1,0 +1,39 @@
+---
+# Baseline alert rules for the observability stack. Copied verbatim (not a
+# Jinja template) because Prometheus annotations use {{ $labels }} syntax.
+# Validated on deploy with `promtool check rules`.
+groups:
+  - name: availability
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} target {{ $labels.instance }} is down"
+          description: >-
+            Prometheus has failed to scrape {{ $labels.instance }} (job
+            {{ $labels.job }}) for more than 2 minutes.
+
+  - name: prometheus
+    rules:
+      - alert: PrometheusRuleEvaluationFailures
+        expr: increase(prometheus_rule_evaluation_failures_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus is failing to evaluate rules"
+          description: >-
+            {{ $value | humanize }} rule evaluation failures in rule group
+            {{ $labels.rule_group }} over the last 5 minutes.
+
+      - alert: PrometheusTSDBCompactionsFailing
+        expr: increase(prometheus_tsdb_compactions_failed_total[3h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus TSDB compactions are failing"
+          description: >-
+            {{ $value | humanize }} TSDB compaction failures on
+            {{ $labels.instance }} over the last 3 hours.

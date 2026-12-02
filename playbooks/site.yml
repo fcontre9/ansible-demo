@@ -12,3 +12,5 @@
       when: mysql_enabled | default(false) | bool
     - role: keycloak
       when: keycloak_enabled | default(false) | bool
+    - role: prometheus
+      when: prometheus_enabled | default(false) | bool

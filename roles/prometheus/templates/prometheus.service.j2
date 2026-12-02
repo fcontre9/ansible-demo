@@ -1,0 +1,35 @@
+{% set prometheus_exec_args = [
+  prometheus_install_dir ~ '/prometheus',
+  '--config.file=' ~ prometheus_config_dir ~ '/prometheus.yml',
+  '--storage.tsdb.path=' ~ prometheus_data_dir,
+  '--storage.tsdb.retention.time=' ~ prometheus_retention_time,
+  '--web.listen-address=' ~ prometheus_web_listen_address,
+] %}
+{% if prometheus_retention_size %}
+{% set _ = prometheus_exec_args.append('--storage.tsdb.retention.size=' ~ prometheus_retention_size) %}
+{% endif %}
+{% if prometheus_web_external_url %}
+{% set _ = prometheus_exec_args.append('--web.external-url=' ~ prometheus_web_external_url) %}
+{% endif %}
+# {{ ansible_managed }}
+[Unit]
+Description=Prometheus {{ prometheus_version | systemd_env_escape }} (metrics and alert evaluation)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User={{ prometheus_user | systemd_env_escape }}
+Group={{ prometheus_group | systemd_env_escape }}
+EnvironmentFile=/etc/default/prometheus
+ExecStart={{ prometheus_exec_args | systemd_exec_escape }}
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+# The TSDB flushes its head block on SIGTERM; give it time on big heads.
+TimeoutStopSec=120
+LimitNOFILE=65536
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,49 @@
+---
+# Prometheus — upstream release tarball (bare metal). The Ubuntu `prometheus`
+# package is 2.x, too old for this stack (docs/scoped-stack-plan.md §2).
+
+prometheus_version: '3.16.0'
+# Upstream sha256sums.txt for the release, per architecture.
+prometheus_sha256:
+  amd64: '68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34'
+  arm64: 'fd8571b8162f4020232d886f17340bcf92e1722985ae3b4c1d096157826c0fbe'
+# ansible_architecture -> Go release architecture.
+prometheus_arch_map:
+  x86_64: amd64
+  aarch64: arm64
+prometheus_arch: "{{ prometheus_arch_map[ansible_architecture] }}"
+prometheus_tarball: "prometheus-{{ prometheus_version }}.linux-{{ prometheus_arch }}.tar.gz"
+prometheus_download_url: "https://github.com/prometheus/prometheus/releases/download/v{{ prometheus_version }}/{{ prometheus_tarball }}"
+
+# Binaries are root-owned: the service user can run them, never replace them.
+prometheus_install_dir: /opt/prometheus
+prometheus_config_dir: /etc/prometheus
+prometheus_data_dir: /var/lib/prometheus
+prometheus_user: prometheus
+prometheus_group: prometheus
+
+# Loopback by default: Prometheus has no authentication. Grafana and the rest
+# of the stack run on the same host; operators and tests reach it over an SSH
+# tunnel (scripts/lib/tunnel.ts) until the reverse proxy fronts it.
+prometheus_web_listen_address: '127.0.0.1:9090'
+# Set when Prometheus is served under another URL (e.g. behind nginx).
+prometheus_web_external_url: ''
+
+prometheus_scrape_interval: 15s
+prometheus_scrape_timeout: 10s
+prometheus_evaluation_interval: 15s
+prometheus_retention_time: 15d
+# Optional size cap (e.g. '5GB'); empty = time-based retention only.
+prometheus_retention_size: ''
+
+# Additional scrape jobs, written verbatim as Prometheus scrape_config
+# objects, e.g.:
+#   - job_name: node
+#     static_configs:
+#       - targets: ['127.0.0.1:9100']
+prometheus_extra_scrape_configs: []
+
+# Extra environment for the service, rendered into its EnvironmentFile
+# (/etc/default/prometheus). Example: {GOMEMLIMIT: '256MiB'} for a soft heap
+# cap on small hosts.
+prometheus_environment: {}

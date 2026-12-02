@@ -60,5 +60,6 @@ jobs:
             lxc exec "$name" -- journalctl -u node-express-app -n 200 --no-pager || true
             lxc exec "$name" -- journalctl -u keycloak -n 400 --no-pager || true
             lxc exec "$name" -- journalctl -u mysql -n 200 --no-pager || true
+            lxc exec "$name" -- journalctl -u prometheus -n 200 --no-pager || true
             lxc delete "$name" --force || true
           fi
