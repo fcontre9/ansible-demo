@@ -1,0 +1,32 @@
+{% set alertmanager_exec_args = [
+  alertmanager_install_dir ~ '/alertmanager',
+  '--config.file=' ~ alertmanager_config_dir ~ '/alertmanager.yml',
+  '--storage.path=' ~ alertmanager_data_dir,
+  '--data.retention=' ~ alertmanager_data_retention,
+  '--web.listen-address=' ~ alertmanager_web_listen_address,
+  '--cluster.listen-address=',
+] %}
+{% if alertmanager_web_external_url %}
+{% set _ = alertmanager_exec_args.append('--web.external-url=' ~ alertmanager_web_external_url) %}
+{% endif %}
+# {{ ansible_managed }}
+# Single node: the empty --cluster.listen-address disables HA gossip (which
+# would otherwise bind :9094 on every interface).
+[Unit]
+Description=Alertmanager {{ alertmanager_version | systemd_env_escape }} (alert routing and notification)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User={{ alertmanager_user | systemd_env_escape }}
+Group={{ alertmanager_group | systemd_env_escape }}
+EnvironmentFile=/etc/default/alertmanager
+ExecStart={{ alertmanager_exec_args | systemd_exec_escape }}
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,120 @@
+---
+- name: Check required settings
+  ansible.builtin.assert:
+    that:
+      - alertmanager_smtp_from | default('', true) | length > 0
+      - alertmanager_email_to | default('', true) | length > 0
+    fail_msg: "Set alertmanager_smtp_from and alertmanager_email_to for this environment."
+    quiet: true
+
+- name: Check environment variable names
+  ansible.builtin.assert:
+    that:
+      - item is match('^[A-Za-z_][A-Za-z0-9_]*$')
+    fail_msg: "alertmanager_environment key {{ item | to_json }} is not a valid environment variable name"
+    quiet: true
+  loop: "{{ alertmanager_environment.keys() | list }}"
+
+- name: Ensure Alertmanager group exists
+  ansible.builtin.group:
+    name: "{{ alertmanager_group }}"
+    state: present
+    system: true
+
+- name: Ensure Alertmanager user exists
+  ansible.builtin.user:
+    name: "{{ alertmanager_user }}"
+    group: "{{ alertmanager_group }}"
+    home: "{{ alertmanager_data_dir }}"
+    shell: /usr/sbin/nologin
+    system: true
+    create_home: false
+
+- name: Create Alertmanager directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ alertmanager_install_dir }}", owner: root, group: root, mode: '0755'}
+    - {path: "{{ alertmanager_config_dir }}", owner: root, group: "{{ alertmanager_group }}", mode: '0750'}
+    - {path: "{{ alertmanager_data_dir }}", owner: "{{ alertmanager_user }}", group: "{{ alertmanager_group }}", mode: '0750'}
+
+- name: Download Alertmanager tarball
+  ansible.builtin.get_url:
+    url: "{{ alertmanager_download_url }}"
+    dest: "/opt/{{ alertmanager_tarball }}"
+    checksum: "sha256:{{ alertmanager_sha256[alertmanager_arch] }}"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Unpack Alertmanager distribution
+  ansible.builtin.unarchive:
+    src: "/opt/{{ alertmanager_tarball }}"
+    dest: "{{ alertmanager_install_dir }}"
+    remote_src: true
+    extra_opts:
+      - --strip-components=1
+    owner: root
+    group: root
+  notify: Restart alertmanager
+
+- name: Write SMTP password file
+  ansible.builtin.copy:
+    content: "{{ alertmanager_smtp_auth_password }}"
+    dest: "{{ alertmanager_config_dir }}/smtp_password"
+    owner: root
+    group: "{{ alertmanager_group }}"
+    mode: '0640'
+  when: alertmanager_smtp_auth_password | length > 0
+  no_log: true
+  notify: Reload alertmanager
+
+- name: Remove stale SMTP password file
+  ansible.builtin.file:
+    path: "{{ alertmanager_config_dir }}/smtp_password"
+    state: absent
+  when: alertmanager_smtp_auth_password | length == 0
+
+- name: Render Alertmanager configuration
+  ansible.builtin.template:
+    src: alertmanager.yml.j2
+    dest: "{{ alertmanager_config_dir }}/alertmanager.yml"
+    owner: root
+    group: "{{ alertmanager_group }}"
+    mode: '0640'
+    validate: "{{ alertmanager_install_dir }}/amtool check-config %s"
+  notify: Reload alertmanager
+
+- name: Render environment file
+  ansible.builtin.template:
+    src: alertmanager.env.j2
+    dest: /etc/default/alertmanager
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart alertmanager
+
+- name: Install systemd unit
+  ansible.builtin.template:
+    src: alertmanager.service.j2
+    dest: /etc/systemd/system/alertmanager.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd
+    - Restart alertmanager
+
+- name: Apply pending restarts before enabling
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Alertmanager
+  ansible.builtin.systemd:
+    name: alertmanager
+    enabled: true
+    state: started
+    daemon_reload: true

@@ -23,7 +23,7 @@ LXC is the test-target simulator only. Ansible is the primary IaC layer. Deploym
 
 - `app/` Express source.
 - `playbooks/site.yml`.
-- `roles/` (`mysql` + `keycloak` gated by `mysql_enabled`/`keycloak_enabled`; observability: `prometheus`/`loki` gated by `prometheus_enabled`/`loki_enabled`). Observability services bind loopback; tests reach them through SSH tunnels, never by widening the bind address.
+- `roles/` (`mysql` + `keycloak` gated by `mysql_enabled`/`keycloak_enabled`; observability: `prometheus`/`loki`/`alertmanager` gated by `prometheus_enabled`/`loki_enabled`/`alertmanager_enabled`). Observability services bind loopback; tests reach them through SSH tunnels, never by widening the bind address.
 - `filter_plugins/` Jinja2 filters for template escaping (`systemd_env_escape`, `systemd_exec_escape`).
 - `scripts/lib/` library modules (not directly invoked by users):
   - `run.ts` subprocess helper (sync `execFileSync` for quick queries; async `execFile`/`execFileOrThrow` with a `preview` sink for anything long-running — rich mode's spinner must not be blocked by spawnSync).
@@ -31,6 +31,7 @@ LXC is the test-target simulator only. Ansible is the primary IaC layer. Deploym
   - `flags.ts` shared CLI flags: perf flags (`--unsafe-io`/`--tmpfs`/`--apt-cache`, throwaway scripts only) and output flags (`--rich-output`/`--timing`/`--profile`/`--teardown-container=` + negations; auto-resolve: rich = TTY && !CI, timing/profile = on in plain, off in rich).
   - `tunnel.ts` SSH port-forwards (`-L` to loopback-only target services, `-R` back to workstation sinks) shared by every suite that talks to the target's internals.
   - `poll.ts` `pollUntil`/`fetchJson` helpers for eventually-consistent test assertions.
+  - `smtp-sink.ts` in-process SMTP catch-all (no TLS/AUTH) for email assertions; reached from the target via a `tunnel.ts` reverse forward.
   - `lxd.ts` container lifecycle + target-side apt config (proxy/retries injection).
   - `apt-cache.ts` local apt-cacher-ng probe (auto-detect; absent = direct mirrors).
   - `ensure-apt-cache.ts` host-side cache setup (`npm run ensure:apt-cache`, optional; preferred mirrors from local `.apt-cache-mirrors`/`APT_CACHE_MIRRORS` — never hardcoded in the repo).
@@ -51,6 +52,7 @@ LXC is the test-target simulator only. Ansible is the primary IaC layer. Deploym
   - `test-credentials.test.ts` Keycloak login assertions (seed -> import -> login).
   - `test-prometheus.test.ts` Prometheus readiness, expected scrape jobs up (`PROMETHEUS_EXPECTED_JOBS`), alert rules loaded and healthy.
   - `test-loki.test.ts` Loki readiness, deployed WAL/retention settings, push → `query_range` round-trip.
+  - `test-alertmanager.test.ts` Alertmanager single-node status + synthetic alert → FIRING and RESOLVED emails at the SMTP sink (`SMTP_SINK_PORT`).
 - `.run/` generated per test and gitignored.
 - `inventories/lxc/` base vars (hosts.ini generated per run).
 

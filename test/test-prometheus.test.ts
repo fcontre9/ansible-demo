@@ -3,6 +3,7 @@
 // evaluate cleanly.
 //
 // Env: PROMETHEUS_URL, PROMETHEUS_EXPECTED_JOBS (comma-separated job names),
+// PROMETHEUS_EXPECT_ALERTMANAGER=1 (alert delivery target must be discovered),
 // PROMETHEUS_READY_TIMEOUT_MS.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { fetchJson, pollUntil } from '../scripts/lib/poll.ts';
@@ -13,6 +14,7 @@ const expectedJobs = (process.env.PROMETHEUS_EXPECTED_JOBS ?? 'prometheus')
   .split(',')
   .map((job) => job.trim())
   .filter((job) => job.length > 0);
+const expectAlertmanager = process.env.PROMETHEUS_EXPECT_ALERTMANAGER === '1';
 
 interface ApiResponse<T> {
   readonly status: string;
@@ -104,5 +106,13 @@ describe('prometheus', () => {
     const ruleNames = groups.flatMap((group) => group.rules.map((rule) => rule.name));
     expect(groups.map((group) => group.name)).toEqual(expect.arrayContaining(['availability', 'prometheus']));
     expect(ruleNames).toContain('TargetDown');
+  }, 65000);
+
+  it.runIf(expectAlertmanager)('delivers alerts to a discovered Alertmanager', async () => {
+    const data = await pollUntil('alertmanager discovered', async () => {
+      const result = await api<{ activeAlertmanagers: Array<{ url: string }> }>('/api/v1/alertmanagers');
+      return result.activeAlertmanagers.length > 0 ? result : undefined;
+    }, { timeoutMs: 60000 });
+    expect(data.activeAlertmanagers[0].url).toMatch(/\/api\/v2\/alerts$/);
   }, 65000);
 });

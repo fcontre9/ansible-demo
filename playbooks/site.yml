@@ -16,3 +16,5 @@
       when: prometheus_enabled | default(false) | bool
     - role: loki
       when: loki_enabled | default(false) | bool
+    - role: alertmanager
+      when: alertmanager_enabled | default(false) | bool

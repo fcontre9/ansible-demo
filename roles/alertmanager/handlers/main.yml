@@ -1,0 +1,17 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart alertmanager
+  ansible.builtin.systemd:
+    name: alertmanager
+    enabled: true
+    state: restarted
+
+# Config changes are picked up via SIGHUP (ExecReload); silences and
+# notification state survive.
+- name: Reload alertmanager
+  ansible.builtin.systemd:
+    name: alertmanager
+    state: reloaded

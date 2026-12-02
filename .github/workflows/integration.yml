@@ -62,5 +62,6 @@ jobs:
             lxc exec "$name" -- journalctl -u mysql -n 200 --no-pager || true
             lxc exec "$name" -- journalctl -u prometheus -n 200 --no-pager || true
             lxc exec "$name" -- journalctl -u loki -n 200 --no-pager || true
+            lxc exec "$name" -- journalctl -u alertmanager -n 200 --no-pager || true
             lxc delete "$name" --force || true
           fi

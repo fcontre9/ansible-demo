@@ -1,0 +1,55 @@
+---
+# Alertmanager — upstream release tarball (bare metal), single node, email
+# notifications through an SMTP relay (docs/scoped-stack-plan.md W8).
+
+alertmanager_version: '0.35.0'
+# Upstream sha256sums.txt for the release, per architecture.
+alertmanager_sha256:
+  amd64: '6c7752a903c40c8a749e0b29df9240437e4fbb8228068d0af8807377db32addd'
+  arm64: 'b7a8a69f849c6f837348b05476195862152f9de8eae338eb36ab29801d341654'
+# ansible_architecture -> Go release architecture.
+alertmanager_arch_map:
+  x86_64: amd64
+  aarch64: arm64
+alertmanager_arch: "{{ alertmanager_arch_map[ansible_architecture] }}"
+alertmanager_tarball: "alertmanager-{{ alertmanager_version }}.linux-{{ alertmanager_arch }}.tar.gz"
+alertmanager_download_url: "https://github.com/prometheus/alertmanager/releases/download/v{{ alertmanager_version }}/{{ alertmanager_tarball }}"
+
+# Binaries are root-owned: the service user can run them, never replace them.
+alertmanager_install_dir: /opt/alertmanager
+alertmanager_config_dir: /etc/alertmanager
+alertmanager_data_dir: /var/lib/alertmanager
+alertmanager_user: alertmanager
+alertmanager_group: alertmanager
+
+# Loopback by default: the API accepts alerts and silences unauthenticated.
+# Prometheus runs on the same host; operators and tests use an SSH tunnel.
+alertmanager_web_listen_address: '127.0.0.1:9093'
+alertmanager_web_external_url: ''
+# How long silences and notification state are kept.
+alertmanager_data_retention: 120h
+
+# SMTP relay. Production: the shared relay, credentials from ansible-vault.
+alertmanager_smtp_smarthost: 'localhost:25'
+alertmanager_smtp_from:  # set per environment; no default
+alertmanager_smtp_require_tls: true
+alertmanager_smtp_auth_username: ''
+# Written to a separate root:alertmanager 0640 file and referenced via
+# smtp_auth_password_file, so it never appears in alertmanager.yml.
+alertmanager_smtp_auth_password: ''
+
+# Default (and only) receiver: email.
+alertmanager_email_to:  # set per environment; no default
+alertmanager_send_resolved: true
+
+# Route tree timing. group_wait batches the first notification for a new
+# group; group_interval spaces follow-ups (incl. "resolved"); repeat_interval
+# re-sends alerts that are still firing.
+alertmanager_group_by: ['alertname', 'job']
+alertmanager_group_wait: 30s
+alertmanager_group_interval: 5m
+alertmanager_repeat_interval: 4h
+
+# Extra environment for the service, rendered into its EnvironmentFile
+# (/etc/default/alertmanager).
+alertmanager_environment: {}

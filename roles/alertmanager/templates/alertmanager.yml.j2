@@ -1,0 +1,32 @@
+# {{ ansible_managed }}
+# Scalars are emitted with to_json (JSON literals are valid YAML scalars and
+# flow collections — docs/escaping.md).
+global:
+  smtp_smarthost: {{ alertmanager_smtp_smarthost | to_json }}
+  smtp_from: {{ alertmanager_smtp_from | to_json }}
+  smtp_require_tls: {{ alertmanager_smtp_require_tls | bool | to_json }}
+{% if alertmanager_smtp_auth_username %}
+  smtp_auth_username: {{ alertmanager_smtp_auth_username | to_json }}
+{% endif %}
+{% if alertmanager_smtp_auth_password %}
+  smtp_auth_password_file: {{ (alertmanager_config_dir ~ '/smtp_password') | to_json }}
+{% endif %}
+
+route:
+  receiver: email
+  group_by: {{ alertmanager_group_by | to_json }}
+  group_wait: {{ alertmanager_group_wait | to_json }}
+  group_interval: {{ alertmanager_group_interval | to_json }}
+  repeat_interval: {{ alertmanager_repeat_interval | to_json }}
+
+receivers:
+  - name: email
+    email_configs:
+      - to: {{ alertmanager_email_to | to_json }}
+        send_resolved: {{ alertmanager_send_resolved | bool | to_json }}
+
+# A critical alert mutes warnings for the same alert on the same instance.
+inhibit_rules:
+  - source_matchers: ['severity="critical"']
+    target_matchers: ['severity="warning"']
+    equal: ['alertname', 'instance']

@@ -6,6 +6,13 @@ global:
   scrape_timeout: {{ prometheus_scrape_timeout | to_json }}
   evaluation_interval: {{ prometheus_evaluation_interval | to_json }}
 
+{% if prometheus_alertmanager_targets | length > 0 %}
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: {{ prometheus_alertmanager_targets | to_json }}
+
+{% endif %}
 rule_files:
   - {{ (prometheus_config_dir ~ '/rules/*.yml') | to_json }}
 
@@ -13,6 +20,11 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: {{ [prometheus_web_listen_address] | to_json }}
+{% if prometheus_alertmanager_targets | length > 0 %}
+  - job_name: alertmanager
+    static_configs:
+      - targets: {{ prometheus_alertmanager_targets | to_json }}
+{% endif %}
 {% if prometheus_loki_targets | length > 0 %}
   - job_name: loki
     static_configs:

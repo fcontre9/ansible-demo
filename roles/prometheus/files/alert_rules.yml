@@ -38,6 +38,48 @@ groups:
             {{ $value | humanize }} TSDB compaction failures on
             {{ $labels.instance }} over the last 3 hours.
 
+  # The alert pipeline itself. Notification failures can't be emailed
+  # reliably, but they surface in the Prometheus and Alertmanager UIs.
+  - name: alerting
+    rules:
+      - alert: PrometheusErrorSendingAlerts
+        expr: |
+          100 * rate(prometheus_notifications_errors_total[5m])
+            / rate(prometheus_notifications_sent_total[5m])
+            > 1
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus is failing to deliver alerts to {{ $labels.alertmanager }}"
+          description: >-
+            {{ $value | humanize }}% of alerts sent to {{ $labels.alertmanager }}
+            failed over the last 5 minutes.
+
+      # Inert until an `alertmanager` job is scraped (no series, no alert).
+      - alert: AlertmanagerNotificationsFailing
+        expr: rate(alertmanager_notifications_failed_total[5m]) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alertmanager is failing to send {{ $labels.integration }} notifications"
+          description: >-
+            {{ $labels.instance }} has failed {{ $labels.integration }}
+            notifications for 10 minutes. Check the SMTP relay settings
+            (alertmanager_smtp_*).
+
+      - alert: AlertmanagerConfigReloadFailed
+        expr: alertmanager_config_last_reload_successful == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Alertmanager on {{ $labels.instance }} failed to reload its configuration"
+          description: >-
+            The last configuration reload failed; Alertmanager keeps running
+            the previous configuration.
+
   # Inert until a `loki` job is scraped (no series, no alert).
   - name: loki
     rules:

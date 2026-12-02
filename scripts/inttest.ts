@@ -12,7 +12,7 @@ import {
 } from './lib/lxd.ts';
 import { probeAptCache } from './lib/apt-cache.ts';
 import { createRunState, renderInventory, generateSshKey } from './lib/target.ts';
-import { openSshTunnel } from './lib/tunnel.ts';
+import { openSshTunnel, allocateLocalPort } from './lib/tunnel.ts';
 import { runAnsiblePlaybook, printProfileRecap } from './lib/ansible.ts';
 import { createStepTimer } from './lib/timing.ts';
 import { createUi } from './lib/ui.ts';
@@ -44,6 +44,9 @@ const FLAG_USAGE = [
   OUTPUT_FLAG_USAGE,
   '  --help',
 ].join('\n');
+
+// Alert recipient for the throwaway stack (mail never leaves the test sink).
+const ALERT_EMAIL_TO = 'ops@demo.lan';
 
 function readEnv(name: string, defaultValue: string): string {
   const value = process.env[name];
@@ -199,6 +202,16 @@ async function main(): Promise<void> {
       Object.assign(extraVarValues, {
         prometheus_enabled: true,
         loki_enabled: true,
+        alertmanager_enabled: true,
+        // Delivered to the workstation's in-test SMTP sink through the SSH
+        // reverse tunnel below (target localhost:1025 -> sink).
+        alertmanager_smtp_smarthost: '127.0.0.1:1025',
+        alertmanager_smtp_require_tls: false,
+        alertmanager_smtp_from: 'alertmanager@demo.lan',
+        alertmanager_email_to: ALERT_EMAIL_TO,
+        // Keep the firing -> resolved round-trip in seconds, not minutes.
+        alertmanager_group_wait: '2s',
+        alertmanager_group_interval: '5s',
       });
     }
 
@@ -264,15 +277,26 @@ async function main(): Promise<void> {
 
     // Runs before the IdP phase: Keycloak's cold boot continues meanwhile.
     if (observabilityEnabled) {
+      // The SMTP sink runs inside the Alertmanager suite on this port.
+      const smtpSinkPort = await allocateLocalPort();
       const obsTunnel = await timer.run('open observability SSH tunnel', () =>
-        openSshTunnel(state, ip, { forward: [9090, 3100] }));
+        openSshTunnel(state, ip, {
+          forward: [9090, 3100, 9093],
+          reverse: [{ remotePort: 1025, localPort: smtpSinkPort }],
+        }));
       try {
         await runSuite('Loki assertions', 'test/test-loki.test.ts', {
           LOKI_URL: `http://127.0.0.1:${obsTunnel.localPort(3100)}`,
         });
+        await runSuite('Alertmanager assertions', 'test/test-alertmanager.test.ts', {
+          ALERTMANAGER_URL: `http://127.0.0.1:${obsTunnel.localPort(9093)}`,
+          SMTP_SINK_PORT: String(smtpSinkPort),
+          ALERTMANAGER_EMAIL_TO: ALERT_EMAIL_TO,
+        });
         await runSuite('Prometheus assertions', 'test/test-prometheus.test.ts', {
           PROMETHEUS_URL: `http://127.0.0.1:${obsTunnel.localPort(9090)}`,
-          PROMETHEUS_EXPECTED_JOBS: 'prometheus,loki',
+          PROMETHEUS_EXPECTED_JOBS: 'prometheus,loki,alertmanager',
+          PROMETHEUS_EXPECT_ALERTMANAGER: '1',
         });
       } finally {
         obsTunnel.close();

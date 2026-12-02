@@ -36,6 +36,11 @@ prometheus_retention_time: 15d
 # Optional size cap (e.g. '5GB'); empty = time-based retention only.
 prometheus_retention_size: ''
 
+# Alertmanager(s) Prometheus sends firing alerts to (also scraped as job
+# `alertmanager`). Defaults to the same-host instance when the alertmanager
+# role is deployed in this play; set explicitly otherwise ([] = no alerting).
+prometheus_alertmanager_targets: "{{ ['127.0.0.1:9093'] if (alertmanager_enabled | default(false) | bool) else [] }}"
+
 # Loki's own /metrics. Defaults to the same-host Loki when the loki role is
 # deployed in this play; set explicitly when Loki lives elsewhere ([] = off).
 prometheus_loki_targets: "{{ ['127.0.0.1:3100'] if (loki_enabled | default(false) | bool) else [] }}"
