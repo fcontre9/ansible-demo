@@ -1,0 +1,58 @@
+---
+# Loki — upstream single-binary release (bare metal), monolithic mode,
+# TSDB schema v13 on the local filesystem (docs/scoped-stack-plan.md §2, W6).
+
+loki_version: '3.7.9'
+# Upstream SHA256SUMS for the release, per architecture.
+loki_sha256:
+  amd64: '17a5fae28ce733b3560c27c76620920b169bd2aea9473947b733b511f92e81dd'
+  arm64: 'f46a623ff261d8579d09dcba545d48e14500bcfbc26caa59628ae465b3b67983'
+# ansible_architecture -> Go release architecture.
+loki_arch_map:
+  x86_64: amd64
+  aarch64: arm64
+loki_arch: "{{ loki_arch_map[ansible_architecture] }}"
+loki_archive: "loki-linux-{{ loki_arch }}.zip"
+loki_download_url: "https://github.com/grafana/loki/releases/download/v{{ loki_version }}/{{ loki_archive }}"
+
+# Binary is root-owned: the service user can run it, never replace it.
+loki_install_dir: /opt/loki
+# The release zip holds a single arch-suffixed binary.
+loki_binary: "{{ loki_install_dir }}/loki-linux-{{ loki_arch }}"
+loki_config_dir: /etc/loki
+loki_data_dir: /var/lib/loki
+loki_user: loki
+loki_group: loki
+
+# Loopback by default: auth_enabled is false (single tenant), so anything
+# that can reach the port can read and write every stream. Same-host
+# shippers/Grafana use loopback; operators and tests use an SSH tunnel.
+loki_http_listen_address: 127.0.0.1
+loki_http_listen_port: 3100
+loki_grpc_listen_address: 127.0.0.1
+loki_grpc_listen_port: 9095
+loki_log_level: info
+
+# First day of the v13 schema period. Must not be later than the oldest data
+# this instance stores; add a new period (never edit this one) to migrate.
+loki_schema_from: '2026-01-01'
+
+# Ingester write-ahead log: replayed on start so a crash doesn't drop chunks
+# that were acknowledged but not yet flushed (plan §7 durability).
+loki_wal_enabled: true
+
+# Retention, enforced by the compactor. Keep periods whole multiples of the
+# 24h index period (retention is applied per index table). Default covers
+# application logs; per-stream overrides keep
+# audit streams longer. The log shipper (Alloy, plan W6) must attach the
+# `audit="true"` stream label for the audit override to apply.
+loki_retention_period: 720h
+loki_retention_streams:
+  - selector: '{audit="true"}'
+    priority: 1
+    period: 8760h
+loki_compaction_interval: 10m
+
+# Extra environment for the service, rendered into its EnvironmentFile
+# (/etc/default/loki). Example: {GOMEMLIMIT: '512MiB'} for a soft heap cap.
+loki_environment: {}

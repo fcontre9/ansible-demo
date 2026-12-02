@@ -74,9 +74,9 @@ function buildAptOps(dpkgOptions: string): readonly AptOp[] {
       aptArgs: ['update'],
     },
     {
-      label: 'install ca-certificates curl',
+      label: 'install ca-certificates curl unzip',
       taskName: 'Install base packages',
-      aptArgs: ['install', '-y', ...dpkgOptionArgs(dpkgOptions), 'ca-certificates', 'curl'],
+      aptArgs: ['install', '-y', ...dpkgOptionArgs(dpkgOptions), 'ca-certificates', 'curl', 'unzip'],
     },
     {
       label: 'install nodejs npm (--no-install-recommends)',

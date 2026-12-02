@@ -1,0 +1,11 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+# Loki has no SIGHUP config reload; restarts replay the WAL.
+- name: Restart loki
+  ansible.builtin.systemd:
+    name: loki
+    enabled: true
+    state: restarted

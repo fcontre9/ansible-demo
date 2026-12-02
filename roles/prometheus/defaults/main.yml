@@ -36,6 +36,10 @@ prometheus_retention_time: 15d
 # Optional size cap (e.g. '5GB'); empty = time-based retention only.
 prometheus_retention_size: ''
 
+# Loki's own /metrics. Defaults to the same-host Loki when the loki role is
+# deployed in this play; set explicitly when Loki lives elsewhere ([] = off).
+prometheus_loki_targets: "{{ ['127.0.0.1:3100'] if (loki_enabled | default(false) | bool) else [] }}"
+
 # Additional scrape jobs, written verbatim as Prometheus scrape_config
 # objects, e.g.:
 #   - job_name: node

@@ -23,7 +23,7 @@ LXC is the test-target simulator only. Ansible is the primary IaC layer. Deploym
 
 - `app/` Express source.
 - `playbooks/site.yml`.
-- `roles/` (`mysql` + `keycloak` gated by `mysql_enabled`/`keycloak_enabled`; observability: `prometheus` gated by `prometheus_enabled`). Observability services bind loopback; tests reach them through SSH tunnels, never by widening the bind address.
+- `roles/` (`mysql` + `keycloak` gated by `mysql_enabled`/`keycloak_enabled`; observability: `prometheus`/`loki` gated by `prometheus_enabled`/`loki_enabled`). Observability services bind loopback; tests reach them through SSH tunnels, never by widening the bind address.
 - `filter_plugins/` Jinja2 filters for template escaping (`systemd_env_escape`, `systemd_exec_escape`).
 - `scripts/lib/` library modules (not directly invoked by users):
   - `run.ts` subprocess helper (sync `execFileSync` for quick queries; async `execFile`/`execFileOrThrow` with a `preview` sink for anything long-running — rich mode's spinner must not be blocked by spawnSync).
@@ -50,6 +50,7 @@ LXC is the test-target simulator only. Ansible is the primary IaC layer. Deploym
   - `test-http.test.ts` HTTP assertions using `APP_URL`.
   - `test-credentials.test.ts` Keycloak login assertions (seed -> import -> login).
   - `test-prometheus.test.ts` Prometheus readiness, expected scrape jobs up (`PROMETHEUS_EXPECTED_JOBS`), alert rules loaded and healthy.
+  - `test-loki.test.ts` Loki readiness, deployed WAL/retention settings, push → `query_range` round-trip.
 - `.run/` generated per test and gitignored.
 - `inventories/lxc/` base vars (hosts.ini generated per run).
 
@@ -63,7 +64,7 @@ LXC is the test-target simulator only. Ansible is the primary IaC layer. Deploym
 - Imported passwords are bcrypt (`$2a/$2b/$2y`, 60-char) via `leroyguillaume/keycloak-bcrypt`; Keycloak's default algorithm stays Argon2 and rehashes imported credentials on first login. Legacy hex+salt rows import disabled with no credential.
 - Busy-loop waits are used for simplicity in TypeScript; keep them short.
 - LXD container image download can be the dominant cold-start cost.
-- All Ansible runs are profiled via `ansible.posix.profile_tasks`/`profile_roles` (bundled with the `ansible` package installed in CI). The five apt tasks in the roles carry `tags: [apt]` so `scripts/bench-apt.ts` can benchmark exactly those task bodies — keep them tagged.
+- All Ansible runs are profiled via `ansible.posix.profile_tasks`/`profile_roles` (bundled with the `ansible` package installed in CI). The five apt tasks in the roles carry `tags: [apt]` (`unzip` rides in common's base packages for the Loki zip — don't add a sixth task for it) so `scripts/bench-apt.ts` can benchmark exactly those task bodies — keep them tagged.
 - `docs/perf.md` records measured timings; refresh it when deploy logic changes materially affect them.
 
 ## Typical agent workflows

@@ -12,6 +12,7 @@
     name:
       - ca-certificates
       - curl
+      - unzip
     state: present
     dpkg_options: "{{ apt_dpkg_options }}"
   environment:

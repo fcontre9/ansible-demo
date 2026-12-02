@@ -1,0 +1,95 @@
+---
+- name: Check environment variable names
+  ansible.builtin.assert:
+    that:
+      - item is match('^[A-Za-z_][A-Za-z0-9_]*$')
+    fail_msg: "loki_environment key {{ item | to_json }} is not a valid environment variable name"
+    quiet: true
+  loop: "{{ loki_environment.keys() | list }}"
+
+- name: Ensure Loki group exists
+  ansible.builtin.group:
+    name: "{{ loki_group }}"
+    state: present
+    system: true
+
+- name: Ensure Loki user exists
+  ansible.builtin.user:
+    name: "{{ loki_user }}"
+    group: "{{ loki_group }}"
+    home: "{{ loki_data_dir }}"
+    shell: /usr/sbin/nologin
+    system: true
+    create_home: false
+
+- name: Create Loki directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ loki_install_dir }}", owner: root, group: root, mode: '0755'}
+    - {path: "{{ loki_config_dir }}", owner: root, group: "{{ loki_group }}", mode: '0750'}
+    - {path: "{{ loki_data_dir }}", owner: "{{ loki_user }}", group: "{{ loki_group }}", mode: '0750'}
+
+- name: Download Loki release archive
+  ansible.builtin.get_url:
+    url: "{{ loki_download_url }}"
+    dest: "/opt/loki-{{ loki_version }}-linux-{{ loki_arch }}.zip"
+    checksum: "sha256:{{ loki_sha256[loki_arch] }}"
+    owner: root
+    group: root
+    mode: '0644'
+
+# Needs `unzip` on the target (installed by the common role's base packages).
+- name: Unpack Loki binary
+  ansible.builtin.unarchive:
+    src: "/opt/loki-{{ loki_version }}-linux-{{ loki_arch }}.zip"
+    dest: "{{ loki_install_dir }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0755'
+  notify: Restart loki
+
+- name: Render Loki configuration
+  ansible.builtin.template:
+    src: loki.yml.j2
+    dest: "{{ loki_config_dir }}/loki.yml"
+    owner: root
+    group: "{{ loki_group }}"
+    mode: '0640'
+    validate: "{{ loki_binary }} -config.file=%s -verify-config"
+  notify: Restart loki
+
+- name: Render environment file
+  ansible.builtin.template:
+    src: loki.env.j2
+    dest: /etc/default/loki
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart loki
+
+- name: Install systemd unit
+  ansible.builtin.template:
+    src: loki.service.j2
+    dest: /etc/systemd/system/loki.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd
+    - Restart loki
+
+- name: Apply pending restarts before enabling
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Loki
+  ansible.builtin.systemd:
+    name: loki
+    enabled: true
+    state: started
+    daemon_reload: true

@@ -13,6 +13,11 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: {{ [prometheus_web_listen_address] | to_json }}
+{% if prometheus_loki_targets | length > 0 %}
+  - job_name: loki
+    static_configs:
+      - targets: {{ prometheus_loki_targets | to_json }}
+{% endif %}
 {% for scrape_config in prometheus_extra_scrape_configs %}
   - {{ scrape_config | to_json }}
 {% endfor %}

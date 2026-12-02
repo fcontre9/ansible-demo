@@ -151,6 +151,9 @@ in defaults and never come from untrusted input.
 | `prometheus.yml.j2` | YAML | `to_json` |
 | `prometheus.env.j2` | systemd EnvironmentFile | `systemd_env_escape` + quotes (keys asserted as env names) |
 | `prometheus.service.j2` | systemd unit | `systemd_env_escape` for scalars, `systemd_exec_escape` for `ExecStart` list |
+| `loki.yml.j2` | YAML | `to_json` (ports via `int`) |
+| `loki.env.j2` | systemd EnvironmentFile | `systemd_env_escape` + quotes (keys asserted as env names) |
+| `loki.service.j2` | systemd unit | `systemd_env_escape` for scalars, `systemd_exec_escape` for `ExecStart` list |
 
 ## Implementation plan
 

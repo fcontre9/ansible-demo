@@ -204,7 +204,7 @@ export async function waitForSsh(
 export async function readContainerLogs(name: string): Promise<string> {
   const res: ExecResult = await execFile(
     'lxc',
-    ['exec', name, '--', 'journalctl', '-u', 'node-express-app', '-u', 'keycloak', '-u', 'mysql', '-u', 'prometheus', '-n', '400', '--no-pager'],
+    ['exec', name, '--', 'journalctl', '-u', 'node-express-app', '-u', 'keycloak', '-u', 'mysql', '-u', 'prometheus', '-u', 'loki', '-n', '400', '--no-pager'],
     { timeout: 60000 },
   );
   return `${res.stdout}\n${res.stderr}`;

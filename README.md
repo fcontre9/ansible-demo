@@ -80,6 +80,7 @@ inttest turns them on; `inttest:self` and the stock inventories leave them off):
 | Role | Gate | Listens on | Notes |
 |---|---|---|---|
 | `prometheus` | `prometheus_enabled` | `127.0.0.1:9090` | Upstream 3.x tarball (sha256-pinned per arch). Config and `files/alert_rules.yml` are checked with `promtool` before they replace the live copy; changes reload via SIGHUP, binary/unit changes restart. Extra jobs via `prometheus_extra_scrape_configs`. |
+| `loki` | `loki_enabled` | `127.0.0.1:3100` (HTTP), `127.0.0.1:9095` (gRPC) | Upstream single binary (sha256-pinned zip), monolithic mode, TSDB schema v13 on local disk. Ingester WAL on; compactor retention 30d by default, 1y for streams labelled `audit="true"` (`loki_retention_streams`). Config is checked with `loki -verify-config` before it is installed. Prometheus scrapes it automatically when both are enabled. No shipper yet: Alloy (journald → Loki) is a follow-up. |
 
 All observability services bind loopback only (none of them authenticates).
 To reach one from a workstation, forward the port over SSH, e.g.

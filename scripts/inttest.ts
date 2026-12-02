@@ -198,6 +198,7 @@ async function main(): Promise<void> {
     if (observabilityEnabled) {
       Object.assign(extraVarValues, {
         prometheus_enabled: true,
+        loki_enabled: true,
       });
     }
 
@@ -264,11 +265,14 @@ async function main(): Promise<void> {
     // Runs before the IdP phase: Keycloak's cold boot continues meanwhile.
     if (observabilityEnabled) {
       const obsTunnel = await timer.run('open observability SSH tunnel', () =>
-        openSshTunnel(state, ip, { forward: [9090] }));
+        openSshTunnel(state, ip, { forward: [9090, 3100] }));
       try {
+        await runSuite('Loki assertions', 'test/test-loki.test.ts', {
+          LOKI_URL: `http://127.0.0.1:${obsTunnel.localPort(3100)}`,
+        });
         await runSuite('Prometheus assertions', 'test/test-prometheus.test.ts', {
           PROMETHEUS_URL: `http://127.0.0.1:${obsTunnel.localPort(9090)}`,
-          PROMETHEUS_EXPECTED_JOBS: 'prometheus',
+          PROMETHEUS_EXPECTED_JOBS: 'prometheus,loki',
         });
       } finally {
         obsTunnel.close();

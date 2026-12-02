@@ -1,0 +1,59 @@
+# {{ ansible_managed }}
+# Monolithic single-node Loki. Scalars are emitted with to_json (JSON string
+# literals are valid YAML double-quoted scalars — docs/escaping.md).
+auth_enabled: false
+
+server:
+  http_listen_address: {{ loki_http_listen_address | to_json }}
+  http_listen_port: {{ loki_http_listen_port | int }}
+  grpc_listen_address: {{ loki_grpc_listen_address | to_json }}
+  grpc_listen_port: {{ loki_grpc_listen_port | int }}
+  log_level: {{ loki_log_level | to_json }}
+
+common:
+  instance_addr: {{ loki_grpc_listen_address | to_json }}
+  path_prefix: {{ loki_data_dir | to_json }}
+  replication_factor: 1
+  storage:
+    filesystem:
+      chunks_directory: {{ (loki_data_dir ~ '/chunks') | to_json }}
+      rules_directory: {{ (loki_data_dir ~ '/rules') | to_json }}
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: {{ loki_schema_from | string | to_json }}
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+ingester:
+  wal:
+    enabled: {{ loki_wal_enabled | bool | to_json }}
+    dir: {{ (loki_data_dir ~ '/wal') | to_json }}
+    flush_on_shutdown: true
+
+limits_config:
+  retention_period: {{ loki_retention_period | to_json }}
+{% if loki_retention_streams | length > 0 %}
+  retention_stream:
+{% for stream in loki_retention_streams %}
+    - selector: {{ stream.selector | to_json }}
+      priority: {{ stream.priority | int }}
+      period: {{ stream.period | to_json }}
+{% endfor %}
+{% endif %}
+
+compactor:
+  working_directory: {{ (loki_data_dir ~ '/compactor') | to_json }}
+  compaction_interval: {{ loki_compaction_interval | to_json }}
+  retention_enabled: true
+  delete_request_store: filesystem
+
+analytics:
+  reporting_enabled: false

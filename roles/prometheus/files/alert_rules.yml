@@ -37,3 +37,20 @@ groups:
           description: >-
             {{ $value | humanize }} TSDB compaction failures on
             {{ $labels.instance }} over the last 3 hours.
+
+  # Inert until a `loki` job is scraped (no series, no alert).
+  - name: loki
+    rules:
+      - alert: LokiRequestErrors
+        expr: |
+          100 * sum by (job, route) (rate(loki_request_duration_seconds_count{status_code=~"5.."}[5m]))
+            / sum by (job, route) (rate(loki_request_duration_seconds_count[5m]))
+            > 10
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Loki {{ $labels.route }} is failing requests"
+          description: >-
+            {{ $value | humanize }}% of {{ $labels.job }} requests to
+            {{ $labels.route }} returned 5xx over the last 5 minutes.

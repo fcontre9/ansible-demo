@@ -1,0 +1,21 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Loki {{ loki_version | systemd_env_escape }} (log aggregation)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User={{ loki_user | systemd_env_escape }}
+Group={{ loki_group | systemd_env_escape }}
+EnvironmentFile=/etc/default/loki
+ExecStart={{ [loki_binary, '-config.file=' ~ loki_config_dir ~ '/loki.yml'] | systemd_exec_escape }}
+Restart=on-failure
+RestartSec=5
+# flush_on_shutdown writes in-memory chunks to disk on SIGTERM.
+TimeoutStopSec=120
+LimitNOFILE=65536
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
